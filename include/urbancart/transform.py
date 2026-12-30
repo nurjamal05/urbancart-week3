@@ -28,4 +28,65 @@ def load_catalog(landing_dir) -> dict[str, str]:
 
 def read_sales_file(path, business_date: dt.date, catalog: dict[str, str]) -> Batch:
     """T4. Read one POS file: valid de-duplicated rows, rejects with line numbers (DATASET.md §2)."""
-    raise NotImplementedError
+    path = Path(path)
+    batch = Batch(file_name=path.name)
+    seen: set[tuple[str, int]] = set()
+
+    with open(path, newline="", encoding="utf-8-sig") as f:
+        delimiter = ";" if ";" in f.readline() else ","
+        f.seek(0)
+        reader = csv.DictReader(f, delimiter=delimiter, restval="")
+        for record in reader:
+            batch.rows_read += 1
+            row, reason = _validate(record, business_date, catalog)
+            if reason:
+                batch.rejects.append((reader.line_num, reason))
+                continue
+            key = (row["receipt_id"], row["line_no"])
+            if key in seen:
+                batch.duplicates += 1
+                continue
+            seen.add(key)
+            batch.rows.append(row)
+    return batch
+
+
+def _validate(record: dict, business_date: dt.date, catalog: dict[str, str]):
+    """(row, None) for a valid record, (None, reason) otherwise. The order of the checks matters."""
+    try:
+        sold_at = parsing.parse_sold_at(record["sold_at"])
+        sold_on = parsing.business_date_of(sold_at)
+    except (ValueError, OverflowError):
+        return None, "BAD_TIMESTAMP"
+    if sold_on != business_date:
+        return None, "WRONG_DATE"
+
+    sku = "".join(record["sku"].split()).upper()
+    if sku not in catalog:
+        return None, "UNKNOWN_SKU"
+    try:
+        qty = parsing.parse_qty(record["qty"], catalog[sku])
+    except ValueError:
+        return None, "BAD_QTY"
+    try:
+        unit_price = parsing.parse_price(record["unit_price"])
+    except ValueError:
+        return None, "BAD_PRICE"
+    try:
+        discount = parsing.parse_discount(record["discount"])
+    except ValueError:
+        return None, "BAD_DISCOUNT"
+
+    amount = (qty * unit_price * (1 - discount)).quantize(Decimal("0.01"), ROUND_HALF_UP)
+    row = {
+        "receipt_id": record["receipt_id"],
+        "line_no": int(record["line_no"]),
+        "sold_at": sold_at,
+        "sku": sku,
+        "qty": qty,
+        "unit_price": unit_price,
+        "discount": discount,
+        "amount": amount,
+        "payment": record["payment"].upper(),
+    }
+    return row, None
