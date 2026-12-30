@@ -1,3 +1,5 @@
+**GitHub repository:** <paste your public repository link here>
+
 # Week 3 — Data Engineering with Apache Airflow · UrbanCart Retail
 
 **Deadline: Sunday 27 December 2026, 23:59 (Tashkent time).** Submit to the Telegram bot.
@@ -167,3 +169,28 @@ Your code is graded **automatically**, out of 100 points (the points of each tas
   the Postgres provider, psycopg2, pendulum, pandas). You don't need pandas this week.
 - AI tools are allowed for learning and help. You must be able to explain every line in the defense.
 - Questions: ask in the discussion group. Answers are shared with everyone.
+
+## My solution
+
+| file | what it does |
+|---|---|
+| `include/urbancart/files.py` | picks the highest non-empty, non-`.part` version per store; expected stores; readiness share |
+| `include/urbancart/parsing.py` | strict regex check first, then conversion, so unsupported formats raise `ValueError` |
+| `include/urbancart/transform.py` | validates each row in the DATASET.md order; keeps the first of duplicate lines |
+| `include/urbancart/warehouse.py` | idempotent load and mart (delete the day, insert, one transaction); quality gate |
+| `include/urbancart/report.py` | builds the daily report from the warehouse tables |
+| `dags/urbancart_daily.py` | the DAG: sensor, tasks, connection and variables |
+
+**Why re-runs don't duplicate data:** each load deletes the business day and inserts it again in the
+same transaction. A crash rolls back to the previous state.
+
+**Business date:** the Tashkent date of the run's logical date, minus one day.
+
+### What the catch-up shows
+
+The run of 8 December fails at `check_quality` with `HIGH_REJECTS:S08`. For business day
+7 December, store S08 has 177 rejected lines out of 505 (35%), and 173 of them are `BAD_PRICE`
+(the unit price is `0`). The lines stay in `sales_lines`; the mart and report are not written.
+
+On 10 December, S10 is missing until its file is copied from `data/landing_late/` and the run of
+11 December is cleared.
