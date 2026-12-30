@@ -1,4 +1,4 @@
-**GitHub repository:** <paste your public repository link here>
+**GitHub repository:** (https://github.com/nurjamal05/urbancart-week3)
 
 # Week 3 — Data Engineering with Apache Airflow · UrbanCart Retail
 
